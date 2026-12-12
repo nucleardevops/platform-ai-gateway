@@ -1,0 +1,238 @@
+# Pipeline: lint, scan and test on every branch; build, scan the image, then deploy following the
+# platform convention:
+#   feature/* and develop  -> test
+#   release/*              -> int (automatic), then prod (manual, protected runner)
+#
+# DEPLOY_MODE selects how deployments happen:
+#   helm   (default) - the pipeline runs `helm upgrade` against the cluster
+#   gitops           - the pipeline updates the platform-gitops repository and Argo CD syncs
+#
+# Terraform (terraform/ and terraform/monitoring/) runs through the organisation's Terraform CI/CD
+# catalog component like the other platform repositories; add its include with
+# TF_ROOT=terraform (and a second one for terraform/monitoring) and the per-environment var files.
+
+stages:
+  - lint
+  - test
+  - build
+  - scan
+  - deploy-test
+  - deploy-int
+  - deploy-prod
+
+variables:
+  AWS_REGION: eu-central-1
+  ECR_REGISTRY: 111111111111.dkr.ecr.eu-central-1.amazonaws.com
+  IMAGE: $ECR_REGISTRY/platform/ai-gateway
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  EKS_CLUSTER: platform-cluster
+  K8S_NAMESPACE: ai-gateway
+  DEPLOY_MODE: helm
+  GITOPS_REPO: gitlab.example.com/platform/platform-gitops.git
+  PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
+
+.deployable-branch:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH =~ /^feature\// || $CI_COMMIT_BRANCH =~ /^release\//
+
+.python:
+  image: python:3.12-slim
+  tags: [build]
+  cache:
+    key: pip-$CI_COMMIT_REF_SLUG
+    paths: [.cache/pip]
+  before_script:
+    - pip install -r requirements.txt -r requirements-test.txt
+
+lint:
+  extends: .python
+  stage: lint
+  script:
+    - ruff check src test evals
+    - ruff format --check src test evals
+    - mypy
+
+helm-lint:
+  stage: lint
+  image: alpine/helm:3.16.4
+  tags: [build]
+  script:
+    - |
+      for env in test int prod; do
+        helm lint helm/ai-gateway -f "helm/ai-gateway/values-$env.yaml" --set image.tag=ci
+        helm template ai-gateway helm/ai-gateway -f "helm/ai-gateway/values-$env.yaml" --set image.tag=ci > /dev/null
+      done
+
+secret-scan:
+  stage: lint
+  image:
+    name: zricethezav/gitleaks:v8.21.2
+    entrypoint: [""]
+  tags: [build]
+  script:
+    - gitleaks detect --source . --no-banner --redact --verbose
+
+test:
+  extends: .python
+  stage: test
+  services:
+    - name: pgvector/pgvector:pg16
+      alias: db
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: ai_gateway_test
+    TEST_DB_HOST: db
+    TEST_DB_PORT: "5432"
+    TEST_DB_USER: postgres
+    TEST_DB_PASSWORD: postgres
+    TEST_DB_NAME: ai_gateway_test
+  script:
+    - python -m pytest -q --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+
+# If the platform already has a shared image-build template, use it instead of this job.
+build:
+  extends: .deployable-branch
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  tags: [build]
+  script:
+    # The runner role needs ecr:GetAuthorizationToken and push rights on the repository.
+    - echo "{\"credHelpers\":{\"$ECR_REGISTRY\":\"ecr-login\"}}" > /kaniko/.docker/config.json
+    # Release builds are also tagged latest-release, used by the Terraform plan review CI template.
+    - EXTRA_DESTINATION=""
+    - if echo "$CI_COMMIT_BRANCH" | grep -q '^release/'; then EXTRA_DESTINATION="--destination $IMAGE:latest-release"; fi
+    - >
+      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile"
+      --destination "$IMAGE:$IMAGE_TAG" $EXTRA_DESTINATION --tar-path image.tar
+  artifacts:
+    paths: [image.tar]
+    expire_in: 1 day
+
+image-scan:
+  extends: .deployable-branch
+  stage: scan
+  image:
+    name: aquasec/trivy:0.58.1
+    entrypoint: [""]
+  tags: [build]
+  needs: [build]
+  script:
+    # Fails on fixable critical vulnerabilities; the report lists everything from HIGH up.
+    - trivy image --input image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0
+    - trivy image --input image.tar --severity CRITICAL --ignore-unfixed --exit-code 1 --quiet
+
+# ---- Helm deployments (DEPLOY_MODE=helm) -------------------------------------------------------------
+
+.helm-deploy:
+  image: alpine/k8s:1.31.4
+  needs: [image-scan]
+  script:
+    - aws eks update-kubeconfig --name "$EKS_CLUSTER" --region "$AWS_REGION"
+    - kubectl get namespace "$K8S_NAMESPACE" || kubectl create namespace "$K8S_NAMESPACE"
+    - >
+      helm upgrade --install ai-gateway helm/ai-gateway
+      --namespace "$K8S_NAMESPACE"
+      -f "helm/ai-gateway/values-$DEPLOY_ENV.yaml"
+      --set image.tag="$IMAGE_TAG"
+      --wait --timeout 20m
+
+deploy-test:
+  extends: .helm-deploy
+  stage: deploy-test
+  tags: [deploy-nonprod]
+  variables:
+    DEPLOY_ENV: test
+  environment:
+    name: test
+  rules:
+    - if: $DEPLOY_MODE == "helm" && ($CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH =~ /^feature\//)
+
+deploy-int:
+  extends: .helm-deploy
+  stage: deploy-int
+  tags: [deploy-nonprod]
+  variables:
+    DEPLOY_ENV: int
+  environment:
+    name: int
+  rules:
+    - if: $DEPLOY_MODE == "helm" && $CI_COMMIT_BRANCH =~ /^release\//
+
+deploy-prod:
+  extends: .helm-deploy
+  stage: deploy-prod
+  tags: [deploy-prod]
+  variables:
+    DEPLOY_ENV: prod
+  environment:
+    name: prod
+  rules:
+    - if: $DEPLOY_MODE == "helm" && $CI_COMMIT_BRANCH =~ /^release\//
+      when: manual
+
+# ---- GitOps promotions (DEPLOY_MODE=gitops) --------------------------------------------------------
+# Test is updated directly; int and prod get a merge request in platform-gitops, so promotion
+# to those environments is reviewed and approved in Git. GITOPS_TOKEN is a project access token
+# of platform-gitops with write_repository scope (masked, protected for release branches).
+
+.gitops-promote:
+  image: alpine:3.20
+  needs: [image-scan]
+  before_script:
+    - apk add --no-cache git yq
+    - git config --global user.email "ci-ai-gateway@example.com"
+    - git config --global user.name "ai-gateway CI"
+    - git clone "https://oauth2:${GITOPS_TOKEN}@${GITOPS_REPO}" gitops
+  script:
+    - cd gitops
+    - |
+      if [ "$GITOPS_DIRECT_PUSH" != "true" ]; then
+        git checkout -b "promote/ai-gateway-$DEPLOY_ENV-$IMAGE_TAG"
+      fi
+    - yq -i ".image.tag = \"$IMAGE_TAG\"" "apps/ai-gateway/$DEPLOY_ENV/values.yaml"
+    - yq -i ".spec.sources[0].targetRevision = \"$CI_COMMIT_SHA\"" "apps/ai-gateway/$DEPLOY_ENV/application.yaml"
+    - git commit -am "ai-gateway $DEPLOY_ENV -> $IMAGE_TAG"
+    - |
+      if [ "$GITOPS_DIRECT_PUSH" = "true" ]; then
+        git push origin HEAD:main
+      else
+        git push origin HEAD \
+          -o merge_request.create -o merge_request.target=main \
+          -o merge_request.title="Promote ai-gateway to $DEPLOY_ENV ($IMAGE_TAG)"
+      fi
+
+gitops-test:
+  extends: .gitops-promote
+  stage: deploy-test
+  tags: [deploy-nonprod]
+  variables:
+    DEPLOY_ENV: test
+    GITOPS_DIRECT_PUSH: "true"
+  rules:
+    - if: $DEPLOY_MODE == "gitops" && ($CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH =~ /^feature\//)
+
+gitops-int:
+  extends: .gitops-promote
+  stage: deploy-int
+  tags: [deploy-nonprod]
+  variables:
+    DEPLOY_ENV: int
+  rules:
+    - if: $DEPLOY_MODE == "gitops" && $CI_COMMIT_BRANCH =~ /^release\//
+
+gitops-prod:
+  extends: .gitops-promote
+  stage: deploy-prod
+  tags: [deploy-prod]
+  variables:
+    DEPLOY_ENV: prod
+  rules:
+    - if: $DEPLOY_MODE == "gitops" && $CI_COMMIT_BRANCH =~ /^release\//
+      when: manual

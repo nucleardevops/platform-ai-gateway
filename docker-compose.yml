@@ -1,0 +1,65 @@
+# Local development: PostgreSQL with pgvector, the API and an on-demand ingestion run.
+# Bedrock is called for real, so export AWS credentials for the test account first
+# (for example AWS_PROFILE with a mounted ~/.aws). Authentication is disabled locally.
+#
+#   docker compose up -d db api
+#   docker compose run --rm ingest
+#   open http://localhost:8080
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ai_gateway
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &env
+      ENVIRONMENT: local
+      HOME: /home/app
+      AUTH_DISABLED: "true"
+      LOG_FORMAT: plain
+      AWS_REGION: eu-central-1
+      AWS_PROFILE: ${AWS_PROFILE:-}
+      BEDROCK_CHAT_MODEL_ID: ${BEDROCK_CHAT_MODEL_ID:-eu.anthropic.claude-sonnet-4-5-20250929-v1:0}
+      BEDROCK_GUARDRAIL_ID: ${BEDROCK_GUARDRAIL_ID:-}
+      BEDROCK_GUARDRAIL_VERSION: ${BEDROCK_GUARDRAIL_VERSION:-DRAFT}
+      BEDROCK_RERANK_MODEL_ID: ${BEDROCK_RERANK_MODEL_ID:-amazon.rerank-v1:0}
+      DB_HOST: db
+      DB_NAME: ai_gateway
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_SSLMODE: disable
+      DB_API_USER: ""
+      MCP_ENABLED: "true"
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    volumes:
+      - ${HOME}/.aws:/home/app/.aws:ro
+
+  ingest:
+    build: .
+    profiles: ["tools"]
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "-m", "ai_gateway.ingestion.main"]
+    environment:
+      <<: *env
+      SOURCES_FILE: /app/config/sources.local.yaml
+      DOCS_BUCKET: ${DOCS_BUCKET:-}
+    volumes:
+      - ${HOME}/.aws:/home/app/.aws:ro
+      - ./config/sources.local.yaml:/app/config/sources.local.yaml:ro

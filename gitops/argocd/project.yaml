@@ -1,0 +1,26 @@
+# Argo CD project limiting what the data platform applications may deploy and where.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Data platform applications
+  sourceRepos:
+    - https://gitlab.example.com/platform/*
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: ai-gateway
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  roles:
+    - name: platform-admins
+      description: Platform engineers can sync and roll back.
+      policies:
+        - p, proj:platform:platform-admins, applications, *, platform/*, allow
+      groups:
+        - REPLACE_WITH_ENTRA_PLATFORM_ENGINEERS_GROUP_ID

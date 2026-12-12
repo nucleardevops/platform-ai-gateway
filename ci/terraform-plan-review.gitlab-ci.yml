@@ -1,0 +1,33 @@
+# Include in any Terraform repository to get an AI review of the plan on each merge request:
+#
+#   include:
+#     - project: platform/ai-gateway
+#       file: ci/terraform-plan-review.gitlab-ci.yml
+#
+# The job expects a previous job to save `terraform show -json` output as plan.json
+# (artifact). Risk "critical" (destroying stateful resources) marks the job as a warning.
+#
+# Authentication: EntraID workload identity federation with the GitLab id_token, so no
+# secret is stored. One-time setup on the CI app registration (Federated credentials):
+#   issuer:  https://<gitlab host>   subject: project_path:<group>/<repo>:ref_type:branch:ref:*
+#   audience: api://AzureADTokenExchange
+# and assign it the Automation.Run app role on the gateway API app.
+
+variables:
+  AI_GATEWAY_IMAGE: 111111111111.dkr.ecr.eu-central-1.amazonaws.com/platform/ai-gateway:latest-release
+  AI_GATEWAY_URL: https://assistant.test.platform.example.com
+  ENTRA_GATEWAY_SCOPE: api://ai-gateway-test/.default
+
+ai-terraform-plan-review:
+  stage: test
+  image: $AI_GATEWAY_IMAGE
+  tags: [build]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  id_tokens:
+    ENTRA_FEDERATED_TOKEN:
+      aud: api://AzureADTokenExchange
+  script:
+    - python -m ai_gateway.tools.review_terraform_plan plan.json --fail-on critical
+  allow_failure:
+    exit_codes: [1]

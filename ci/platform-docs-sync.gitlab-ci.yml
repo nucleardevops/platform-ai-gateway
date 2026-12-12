@@ -1,0 +1,19 @@
+# Add this job to the platform-docs repository (the repo holding the Markdown docs).
+# It mirrors docs/ to the ai-gateway docs bucket on every merge to main; the next
+# ingestion run picks up the changes. The runner role must be listed in the
+# Terraform variable docs_sync_principal_arns of each environment.
+
+sync-docs-to-ai-gateway:
+  stage: deploy
+  image: amazon/aws-cli:2.22.0
+  tags: [deploy-nonprod]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - docs/**/*
+  parallel:
+    matrix:
+      - DOCS_BUCKET: ai-gateway-test-docs-222222222222
+      - DOCS_BUCKET: ai-gateway-int-docs-333333333333
+  script:
+    - aws s3 sync docs/ "s3://$DOCS_BUCKET/platform-docs/" --delete --exclude "*" --include "*.md"

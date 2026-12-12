@@ -1,0 +1,137 @@
+# Defaults shared by all environments. Environment files (values-test.yaml, ...) override
+# the values marked REQUIRED with the Terraform outputs of the same environment.
+
+image:
+  repository: 111111111111.dkr.ecr.eu-central-1.amazonaws.com/platform/ai-gateway
+  tag: ""  # REQUIRED: set by CI (or by the GitOps values) to the commit SHA
+  pullPolicy: IfNotPresent
+
+environment: ""  # REQUIRED: test, int or prod
+
+serviceAccounts:
+  api:
+    name: ai-gateway-api
+    roleArn: ""  # REQUIRED: terraform output api_role_arn
+  ingestion:
+    name: ai-gateway-ingestion
+    roleArn: ""  # REQUIRED: terraform output ingestion_role_arn
+
+bedrock:
+  region: eu-central-1
+  chatModelId: eu.anthropic.claude-sonnet-4-5-20250929-v1:0
+  embeddingModelId: amazon.titan-embed-text-v2:0
+  embeddingDimensions: 1024
+  rerankModelId: amazon.rerank-v1:0  # empty disables reranking
+  guardrailId: ""       # REQUIRED: terraform output guardrail_id
+  guardrailVersion: ""  # REQUIRED: terraform output guardrail_version
+  maxAnswerTokens: 1024
+
+database:
+  host: ""         # REQUIRED: terraform output db_host
+  name: ai_gateway
+  secretArn: ""    # REQUIRED: terraform output db_secret_arn (ingestion only)
+  apiUser: ai_gateway_api  # terraform output api_db_user (API logs in with IAM auth)
+
+entra:
+  tenantId: ""           # REQUIRED
+  apiAudiences: ""       # REQUIRED: comma-separated, e.g. "<api client id>,api://ai-gateway-test"
+  requiredScope: Assistant.Ask
+  uiClientId: ""         # REQUIRED: client id of the SPA app registration
+  apiScope: ""           # REQUIRED: e.g. "api://ai-gateway-test/Assistant.Ask"
+
+retrieval:
+  topK: 6
+  candidates: 20
+  minSimilarity: "0.35"
+
+limits:
+  requestsPerMinutePerUser: 20
+  userDailyTokenBudget: 200000
+  globalDailyTokenBudget: 5000000
+
+sqlAgent:
+  enabled: false
+  proxyHost: ""      # e.g. starrocks-proxy.test.platform.example.com
+  proxyPort: 9030
+  catalog: iceberg_glue_catalog
+  starrocksApiScope: ""  # e.g. "api://starrocks-test/.default"
+  oboSecretArn: ""   # terraform output entra_obo_secret_arn
+  maxRows: 200
+  maxToolCalls: 8
+  queryTimeoutSeconds: 60
+
+automation:
+  secretArn: ""  # terraform output automation_secret_arn; empty disables the Datadog alert automation
+  appRole: Automation.Run
+  alertRunbookRoles: "all,Platform.Engineer"
+
+mcp:
+  enabled: true
+
+api:
+  replicas: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      memory: 768Mi
+
+metrics:
+  port: 9090
+
+networkPolicy:
+  enabled: true
+  # CIDR of the VPC: the ALB (target type ip) and the database are in it.
+  vpcCidr: ""  # REQUIRED when enabled
+  # Namespace of the Datadog agent that scrapes /metrics.
+  datadogNamespace: datadog
+
+ingress:
+  enabled: true
+  className: alb
+  host: ""  # REQUIRED: e.g. assistant.test.platform.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    # alb.ingress.kubernetes.io/certificate-arn: set per environment
+
+ingestion:
+  # Every 6 hours; unchanged documents are skipped, so runs are cheap.
+  schedule: "17 */6 * * *"
+  # Also index once after every deployment (Helm hook / Argo CD PostSync hook).
+  runAfterDeploy: true
+  docsBucket: ""  # REQUIRED: terraform output docs_bucket
+  confluence:
+    baseUrl: ""   # e.g. https://example.atlassian.net/wiki
+    authType: basic
+    secretArn: "" # terraform output confluence_secret_arn
+  chunkMaxChars: 3000
+  chunkOverlapChars: 300
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  # Content of config/sources.yaml for this environment.
+  sources:
+    git:
+      enabled: true
+      s3_prefix: "platform-docs/"
+      web_url_base: "https://gitlab.example.com/platform/platform-docs/-/blob/main/docs/"
+      access_rules:
+        - path_prefix: "public/"
+          allowed_roles: ["all"]
+        - path_prefix: "platform-team/"
+          allowed_roles: ["Platform.Engineer"]
+    confluence:
+      enabled: false
+      spaces: []

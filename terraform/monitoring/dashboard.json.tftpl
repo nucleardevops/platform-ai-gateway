@@ -1,0 +1,95 @@
+{
+  "title": "AI Gateway (${environment})",
+  "description": "Usage, quality, cost and health of the data platform AI gateway. Managed by Terraform.",
+  "layout_type": "ordered",
+  "widgets": [
+    {
+      "definition": {
+        "title": "Requests by endpoint and outcome",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:ai_gateway.requests.count{${scope}} by {endpoint,outcome}.as_count()",
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "Answer time p50 / p95 (seconds)",
+        "type": "timeseries",
+        "requests": [
+          { "q": "p50:ai_gateway.request_duration_seconds{${scope}} by {endpoint}", "display_type": "line" },
+          { "q": "p95:ai_gateway.request_duration_seconds{${scope}} by {endpoint}", "display_type": "line" }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "Bedrock tokens per hour",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:ai_gateway.tokens.count{${scope}} by {direction}.as_count().rollup(sum, 3600)",
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "Feedback (helpful vs not helpful)",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:ai_gateway.feedback.count{${scope}} by {rating}.as_count().rollup(sum, 86400)",
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "Guardrail blocks by stage",
+        "type": "timeseries",
+        "requests": [
+          { "q": "sum:ai_gateway.guardrail_blocks.count{${scope}} by {stage}.as_count()", "display_type": "bars" }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "Best retrieval similarity (avg) - low values mean docs are missing",
+        "type": "timeseries",
+        "requests": [
+          { "q": "avg:ai_gateway.retrieval_top_similarity{${scope}}", "display_type": "line" }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "Automation runs",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:ai_gateway.automation_runs.count{${scope}} by {automation,outcome}.as_count()",
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "title": "API pods available",
+        "type": "query_value",
+        "requests": [
+          {
+            "q": "sum:kubernetes_state.deployment.replicas_available{kube_namespace:ai-gateway,kube_deployment:ai-gateway-api,env:${environment}}",
+            "aggregator": "last"
+          }
+        ]
+      }
+    }
+  ]
+}

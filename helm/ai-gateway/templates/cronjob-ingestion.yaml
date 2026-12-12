@@ -1,0 +1,76 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ai-gateway-ingestion
+  labels:
+    {{- include "ai-gateway.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingestion
+spec:
+  schedule: {{ .Values.ingestion.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            {{- include "ai-gateway.labels" . | nindent 12 }}
+            {{- include "ai-gateway.datadogLabels" . | nindent 12 }}
+            app.kubernetes.io/component: ingestion
+        spec:
+          serviceAccountName: {{ .Values.serviceAccounts.ingestion.name }}
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ingestion
+              image: {{ include "ai-gateway.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "ai_gateway.ingestion.main"]
+              env:
+                {{- include "ai-gateway.commonEnv" . | nindent 16 }}
+                # Ingestion owns the schema and logs in as the RDS master user.
+                - name: DB_SECRET_ARN
+                  value: {{ required "database.secretArn is required" .Values.database.secretArn | quote }}
+                # Created and granted by ingestion; the API logs in as this user with IAM auth.
+                - name: DB_API_USER
+                  value: {{ .Values.database.apiUser | quote }}
+                - name: SOURCES_FILE
+                  value: /app/sources/sources.yaml
+                - name: DOCS_BUCKET
+                  value: {{ .Values.ingestion.docsBucket | quote }}
+                - name: CONFLUENCE_BASE_URL
+                  value: {{ .Values.ingestion.confluence.baseUrl | quote }}
+                - name: CONFLUENCE_AUTH_TYPE
+                  value: {{ .Values.ingestion.confluence.authType | quote }}
+                - name: CONFLUENCE_SECRET_ARN
+                  value: {{ .Values.ingestion.confluence.secretArn | quote }}
+                - name: CHUNK_MAX_CHARS
+                  value: {{ .Values.ingestion.chunkMaxChars | quote }}
+                - name: CHUNK_OVERLAP_CHARS
+                  value: {{ .Values.ingestion.chunkOverlapChars | quote }}
+              resources:
+                {{- toYaml .Values.ingestion.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: sources
+                  mountPath: /app/sources
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: sources
+              configMap:
+                name: ai-gateway-sources
+            - name: tmp
+              emptyDir: {}

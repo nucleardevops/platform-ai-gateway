@@ -1,0 +1,76 @@
+# Test environment (account 222222222222). Fill in from `terraform output` of the test workspace.
+
+environment: test
+
+serviceAccounts:
+  api:
+    roleArn: arn:aws:iam::222222222222:role/ai-gateway-test-api
+  ingestion:
+    roleArn: arn:aws:iam::222222222222:role/ai-gateway-test-ingestion
+
+bedrock:
+  guardrailId: REPLACE_WITH_TERRAFORM_OUTPUT
+  guardrailVersion: "1"
+
+database:
+  host: REPLACE_WITH_TERRAFORM_OUTPUT
+  secretArn: REPLACE_WITH_TERRAFORM_OUTPUT
+
+entra:
+  tenantId: REPLACE_WITH_TENANT_ID
+  apiAudiences: REPLACE_WITH_API_CLIENT_ID,api://ai-gateway-test
+  uiClientId: REPLACE_WITH_UI_CLIENT_ID
+  apiScope: api://ai-gateway-test/Assistant.Ask
+
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+
+networkPolicy:
+  vpcCidr: REPLACE_WITH_VPC_CIDR
+
+sqlAgent:
+  # Enable once the StarRocks proxy is live in this environment and admin consent for the
+  # OBO permission (gateway API app -> StarRocks app) is granted.
+  enabled: false
+  proxyHost: starrocks-proxy.test.platform.example.com
+  starrocksApiScope: REPLACE_WITH_STARROCKS_APP_ID_URI/.default
+  oboSecretArn: REPLACE_WITH_TERRAFORM_OUTPUT
+
+automation:
+  secretArn: REPLACE_WITH_TERRAFORM_OUTPUT
+
+ingress:
+  host: assistant.test.platform.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/certificate-arn: REPLACE_WITH_ACM_CERTIFICATE_ARN
+
+ingestion:
+  docsBucket: ai-gateway-test-docs-222222222222
+  confluence:
+    baseUrl: REPLACE_WITH_CONFLUENCE_URL
+    secretArn: REPLACE_WITH_TERRAFORM_OUTPUT
+  sources:
+    git:
+      enabled: true
+      s3_prefix: "platform-docs/"
+      web_url_base: "https://gitlab.example.com/platform/platform-docs/-/blob/main/docs/"
+      access_rules:
+        - path_prefix: "public/"
+          allowed_roles: ["all"]
+        - path_prefix: "platform-team/"
+          allowed_roles: ["Platform.Engineer"]
+        - path_prefix: "runbooks/"
+          allowed_roles: ["Platform.Engineer"]
+    confluence:
+      enabled: true
+      spaces:
+        - space_key: PLATFORM
+          allowed_roles: ["all"]
+          exclude_labels: ["ai-exclude"]

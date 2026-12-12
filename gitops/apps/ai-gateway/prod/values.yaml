@@ -1,0 +1,4 @@
+# Environment overrides applied on top of the chart's values-prod.yaml.
+# image.tag is updated by the ai-gateway pipeline (direct commit for test, merge request for int/prod).
+image:
+  tag: REPLACE_WITH_IMAGE_TAG

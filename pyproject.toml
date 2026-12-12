@@ -1,0 +1,32 @@
+[project]
+name = "platform-ai-gateway"
+version = "1.0.0"
+description = "Secure AI gateway for an internal data platform: RAG assistant, text-to-SQL agent, MCP server and CI automations on Amazon Bedrock"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["src", "test"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "test"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "C4", "SIM", "RUF"]
+ignore = [
+    "S101",  # assert is the normal way to test with pytest
+    "S608",  # SQL is built only from constants; values are always passed as parameters
+    "UP024", # EnvironmentError is kept for consistency with the existing team code style
+]
+
+[tool.ruff.lint.per-file-ignores]
+"test/**" = ["S105", "S106", "S311", "S324"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["ai_gateway"]
+strict = true
+ignore_missing_imports = true

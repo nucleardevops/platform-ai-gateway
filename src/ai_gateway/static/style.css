@@ -1,0 +1,189 @@
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  margin: 0;
+  color: #1f2328;
+  background: #f6f8fa;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 24px;
+  background: #ffffff;
+  border-bottom: 1px solid #d0d7de;
+}
+
+h1 {
+  font-size: 18px;
+  margin: 0;
+}
+
+#account {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+}
+
+main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.hint {
+  color: #57606a;
+  font-size: 14px;
+}
+
+.message {
+  background: #ffffff;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.message.question {
+  background: #ddf4ff;
+  border-color: #54aeff;
+}
+
+.message.blocked {
+  border-color: #d4a72c;
+  background: #fff8c5;
+}
+
+.sources {
+  margin-top: 8px;
+  font-size: 13px;
+  white-space: normal;
+}
+
+.sources a {
+  color: #0969da;
+}
+
+form {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+textarea {
+  flex: 1;
+  font: inherit;
+  padding: 8px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}
+
+button {
+  font: inherit;
+  padding: 8px 16px;
+  border: 1px solid #1f883d;
+  background: #1f883d;
+  color: #ffffff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+#sign-out {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #d0d7de;
+}
+
+#status {
+  color: #57606a;
+  font-size: 13px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+#modes {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+button.mode,
+button.secondary {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #d0d7de;
+}
+
+button.mode.active {
+  background: #0969da;
+  border-color: #0969da;
+  color: #ffffff;
+}
+
+#new-conversation {
+  margin-left: auto;
+}
+
+.feedback {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  white-space: normal;
+}
+
+.feedback button {
+  padding: 2px 10px;
+  font-size: 12px;
+  background: #ffffff;
+  color: #57606a;
+  border-color: #d0d7de;
+}
+
+.feedback button.chosen {
+  background: #ddf4ff;
+  border-color: #54aeff;
+  color: #0969da;
+}
+
+pre.sql {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 8px;
+  overflow-x: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.result-table {
+  overflow-x: auto;
+  margin-top: 8px;
+  white-space: normal;
+}
+
+.result-table table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.result-table th,
+.result-table td {
+  border: 1px solid #d0d7de;
+  padding: 4px 8px;
+  text-align: left;
+}

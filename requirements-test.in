@@ -1,0 +1,7 @@
+-c requirements.txt
+pytest>=9.0.0
+ruff>=0.17.0
+mypy>=2.4.0
+types-PyYAML
+types-PyMySQL
+boto3-stubs[bedrock-runtime,s3,secretsmanager]

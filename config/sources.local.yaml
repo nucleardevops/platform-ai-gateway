@@ -1,0 +1,12 @@
+# Local development: index the docs already synced to the test account's docs bucket.
+# Set DOCS_BUCKET before running `docker compose run --rm ingest`.
+git:
+  enabled: true
+  s3_prefix: "platform-docs/"
+  web_url_base: "https://gitlab.example.com/platform/platform-docs/-/blob/main/docs/"
+  access_rules:
+    - path_prefix: "public/"
+      allowed_roles: ["all"]
+
+confluence:
+  enabled: false

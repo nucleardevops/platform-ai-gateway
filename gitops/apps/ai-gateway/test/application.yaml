@@ -1,0 +1,38 @@
+# Installed in the Argo CD of the test cluster (each AWS account has its own cluster and Argo CD).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-gateway
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    # The chart, at the commit that built the image (updated by the ai-gateway pipeline).
+    - repoURL: https://gitlab.example.com/platform/ai-gateway.git
+      targetRevision: REPLACE_WITH_COMMIT_SHA
+      path: helm/ai-gateway
+      helm:
+        valueFiles:
+          - values-test.yaml
+          - $gitops/apps/ai-gateway/test/values.yaml
+    # This repository: environment overrides such as the image tag.
+    - repoURL: https://gitlab.example.com/platform/platform-gitops.git
+      targetRevision: main
+      ref: gitops
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-gateway
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

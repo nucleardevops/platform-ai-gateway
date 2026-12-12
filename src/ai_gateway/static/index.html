@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Platform Assistant</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Data Platform Assistant</h1>
+    <div id="account">
+      <span id="username"></span>
+      <button id="sign-in" type="button" hidden>Sign in</button>
+      <button id="sign-out" type="button" class="secondary" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="modes" role="tablist">
+      <button id="mode-docs" type="button" role="tab" class="mode active" aria-selected="true">Platform docs</button>
+      <button id="mode-sql" type="button" role="tab" class="mode" aria-selected="false" hidden>Query data (StarRocks)</button>
+      <button id="new-conversation" type="button" class="secondary">New conversation</button>
+    </div>
+    <p id="hint" class="hint"></p>
+
+    <section id="conversation" aria-live="polite"></section>
+
+    <form id="ask-form">
+      <label for="question" class="visually-hidden">Question</label>
+      <textarea id="question" rows="3" maxlength="2000" required></textarea>
+      <button id="ask-button" type="submit">Ask</button>
+    </form>
+    <p id="status" role="status"></p>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

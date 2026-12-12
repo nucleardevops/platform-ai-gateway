@@ -1,0 +1,26 @@
+# Which documents the assistant indexes, and which EntraID app roles may read them.
+#
+# Access is deny-by-default: a Git file that matches no access rule is NOT indexed.
+# "all" means every signed-in user who has the Assistant.Ask scope.
+# Role names must match the app roles defined on the gateway API app registration.
+
+git:
+  enabled: true
+  # S3 prefix where the platform-docs repository's CI syncs its docs/ folder.
+  s3_prefix: "platform-docs/"
+  # Used to build the link shown under each answer.
+  web_url_base: "https://gitlab.example.com/platform/platform-docs/-/blob/main/docs/"
+  access_rules:
+    - path_prefix: "public/"
+      allowed_roles: ["all"]
+    - path_prefix: "platform-team/"
+      allowed_roles: ["Platform.Engineer"]
+
+confluence:
+  enabled: true
+  # Only list spaces where every page may be read by everyone holding allowed_roles.
+  # Page-level Confluence restrictions are not mapped to roles.
+  spaces:
+    - space_key: "PLATFORM"
+      allowed_roles: ["all"]
+      exclude_labels: ["ai-exclude"]

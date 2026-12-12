@@ -1,0 +1,79 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $vpcCidr := required "networkPolicy.vpcCidr is required when networkPolicy.enabled" .Values.networkPolicy.vpcCidr }}
+# API: traffic only from the ALB (in the VPC) and the Datadog agent; egress only to DNS,
+# HTTPS (Bedrock, STS, Secrets Manager, EntraID, Teams), PostgreSQL and the StarRocks proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-gateway-api
+  labels:
+    {{- include "ai-gateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-gateway
+      app.kubernetes.io/component: api
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: {{ $vpcCidr }}
+      ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.datadogNamespace }}
+      ports:
+        - port: {{ .Values.metrics.port }}
+          protocol: TCP
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:
+        - port: 443
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: {{ $vpcCidr }}
+      ports:
+        - port: 5432
+          protocol: TCP
+    {{- if .Values.sqlAgent.enabled }}
+        - port: {{ .Values.sqlAgent.proxyPort }}
+          protocol: TCP
+    {{- end }}
+---
+# Ingestion: no inbound traffic; egress to DNS, HTTPS (Bedrock, S3, Confluence) and PostgreSQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-gateway-ingestion
+  labels:
+    {{- include "ai-gateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-gateway
+      app.kubernetes.io/component: ingestion
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:
+        - port: 443
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: {{ $vpcCidr }}
+      ports:
+        - port: 5432
+          protocol: TCP
+{{- end }}

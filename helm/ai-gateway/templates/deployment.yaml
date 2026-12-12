@@ -1,0 +1,155 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-gateway-api
+  labels:
+    {{- include "ai-gateway.labels" . | nindent 4 }}
+    {{- include "ai-gateway.datadogLabels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-gateway
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        {{- include "ai-gateway.labels" . | nindent 8 }}
+        {{- include "ai-gateway.datadogLabels" . | nindent 8 }}
+        app.kubernetes.io/component: api
+      annotations:
+        # Datadog OpenMetrics check: scrapes the metrics port and prefixes metrics with ai_gateway.
+        ad.datadoghq.com/api.checks: |
+          {
+            "openmetrics": {
+              "init_config": {},
+              "instances": [{
+                "openmetrics_endpoint": "http://%%host%%:{{ .Values.metrics.port }}/metrics",
+                "namespace": "ai_gateway",
+                "metrics": [".*"],
+                "histogram_buckets_as_distributions": true
+              }]
+            }
+          }
+    spec:
+      serviceAccountName: {{ .Values.serviceAccounts.api.name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: ai-gateway
+              app.kubernetes.io/component: api
+      containers:
+        - name: api
+          image: {{ include "ai-gateway.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          env:
+            {{- include "ai-gateway.commonEnv" . | nindent 12 }}
+            - name: DB_IAM_USER
+              value: {{ required "database.apiUser is required" .Values.database.apiUser | quote }}
+            - name: BEDROCK_RERANK_MODEL_ID
+              value: {{ .Values.bedrock.rerankModelId | quote }}
+            - name: BEDROCK_GUARDRAIL_ID
+              value: {{ required "bedrock.guardrailId is required" .Values.bedrock.guardrailId | quote }}
+            - name: BEDROCK_GUARDRAIL_VERSION
+              value: {{ required "bedrock.guardrailVersion is required" .Values.bedrock.guardrailVersion | quote }}
+            - name: MAX_ANSWER_TOKENS
+              value: {{ .Values.bedrock.maxAnswerTokens | quote }}
+            - name: ENTRA_TENANT_ID
+              value: {{ required "entra.tenantId is required" .Values.entra.tenantId | quote }}
+            - name: ENTRA_API_AUDIENCES
+              value: {{ required "entra.apiAudiences is required" .Values.entra.apiAudiences | quote }}
+            - name: ENTRA_REQUIRED_SCOPE
+              value: {{ .Values.entra.requiredScope | quote }}
+            - name: ENTRA_UI_CLIENT_ID
+              value: {{ required "entra.uiClientId is required" .Values.entra.uiClientId | quote }}
+            - name: ENTRA_API_SCOPE
+              value: {{ required "entra.apiScope is required" .Values.entra.apiScope | quote }}
+            - name: RETRIEVAL_TOP_K
+              value: {{ .Values.retrieval.topK | quote }}
+            - name: RETRIEVAL_CANDIDATES
+              value: {{ .Values.retrieval.candidates | quote }}
+            - name: RETRIEVAL_MIN_SIMILARITY
+              value: {{ .Values.retrieval.minSimilarity | quote }}
+            - name: REQUESTS_PER_MINUTE_PER_USER
+              value: {{ .Values.limits.requestsPerMinutePerUser | quote }}
+            - name: USER_DAILY_TOKEN_BUDGET
+              value: {{ .Values.limits.userDailyTokenBudget | quote }}
+            - name: GLOBAL_DAILY_TOKEN_BUDGET
+              value: {{ .Values.limits.globalDailyTokenBudget | quote }}
+            - name: SQL_AGENT_ENABLED
+              value: {{ .Values.sqlAgent.enabled | quote }}
+            {{- if .Values.sqlAgent.enabled }}
+            - name: STARROCKS_PROXY_HOST
+              value: {{ required "sqlAgent.proxyHost is required" .Values.sqlAgent.proxyHost | quote }}
+            - name: STARROCKS_PROXY_PORT
+              value: {{ .Values.sqlAgent.proxyPort | quote }}
+            - name: STARROCKS_CATALOG
+              value: {{ .Values.sqlAgent.catalog | quote }}
+            - name: STARROCKS_API_SCOPE
+              value: {{ required "sqlAgent.starrocksApiScope is required" .Values.sqlAgent.starrocksApiScope | quote }}
+            - name: ENTRA_OBO_SECRET_ARN
+              value: {{ required "sqlAgent.oboSecretArn is required" .Values.sqlAgent.oboSecretArn | quote }}
+            - name: SQL_MAX_ROWS
+              value: {{ .Values.sqlAgent.maxRows | quote }}
+            - name: SQL_MAX_TOOL_CALLS
+              value: {{ .Values.sqlAgent.maxToolCalls | quote }}
+            - name: SQL_QUERY_TIMEOUT_SECONDS
+              value: {{ .Values.sqlAgent.queryTimeoutSeconds | quote }}
+            {{- end }}
+            - name: AUTOMATION_SECRET_ARN
+              value: {{ .Values.automation.secretArn | quote }}
+            - name: AUTOMATION_APP_ROLE
+              value: {{ .Values.automation.appRole | quote }}
+            - name: ALERT_RUNBOOK_ROLES
+              value: {{ .Values.automation.alertRunbookRoles | quote }}
+            - name: MCP_ENABLED
+              value: {{ .Values.mcp.enabled | quote }}
+            - name: METRICS_PORT
+              value: {{ .Values.metrics.port | quote }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
